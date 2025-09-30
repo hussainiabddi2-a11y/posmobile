@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MSL - عرض البيانات</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+    
+    <style>
+        :root {
+            --bg-main: #f0f4f8;
+            --bg-card: #ffffff;
+            --primary-blue: #0d6efd;
+            --primary-green: #198754;
+            --primary-red: #dc3545;
+            --primary-orange: #fd7e14;
+            --text-dark: #2c3e50;
+            --text-light: #6c757d;
+            --border-color: #dee2e6;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Cairo', sans-serif;
+            background-color: var(--bg-main);
+            color: var(--text-dark);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #app-container {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+        .app-header {
+            background-color: var(--bg-card);
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border-color);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .app-header h1 {
+            margin: 0;
+            font-size: 1.2rem;
+            color: var(--primary-blue);
+        }
+        
+        #firebase-status {
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 4px 8px;
+            border-radius: 6px;
+        }
+        #firebase-status.connected {
+            color: var(--primary-green);
+            background-color: #d1e7dd;
+        }
+        #firebase-status.disconnected {
+            color: var(--primary-red);
+            background-color: #f8d7da;
+        }
+
+        .app-content {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 15px;
+            position: relative;
+        }
+        .view { display: none; }
+        .view.active { display: block; }
+        
+        .app-nav {
+            display: flex;
+            background-color: var(--bg-card);
+            border-top: 1px solid var(--border-color);
+        }
+        .nav-btn {
+            flex: 1;
+            padding: 12px 5px;
+            text-align: center;
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-family: 'Cairo', sans-serif;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-light);
+            border-top: 3px solid transparent;
+            transition: color 0.2s, border-color 0.2s;
+        }
+        .nav-btn.active {
+            color: var(--primary-blue);
+            border-top-color: var(--primary-blue);
+        }
+
+        /* --- Dashboard View & Period Filter --- */
+        .period-filter {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 20px;
+            align-items: center;
+        }
+        .period-btn {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: 600;
+            cursor: pointer;
+            color: var(--text-dark);
+            transition: background-color 0.2s, color 0.2s;
+        }
+        .period-btn.active {
+            background-color: var(--primary-blue);
+            color: white;
+            border-color: var(--primary-blue);
+        }
+        #date-picker {
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 7px 10px;
+            font-family: 'Cairo', sans-serif;
+            font-weight: 600;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+        .stat-card {
+            background-color: var(--bg-card);
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+            border: 1px solid var(--border-color);
+        }
+        .stat-card .label {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text-light);
+            margin-bottom: 10px;
+        }
+        .stat-card .value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            direction: ltr;
+        }
+        .stat-card .value.green { color: var(--primary-green); }
+        .stat-card .value.red { color: var(--primary-red); }
+        .stat-card .value.orange { color: var(--primary-orange); }
+        .stat-card .value.blue { color: var(--primary-blue); }
+
+        .search-bar-container {
+            margin-bottom: 15px;
+            position: sticky; top: -15px;
+            background: var(--bg-main);
+            padding: 10px 0;
+            z-index: 10;
+        }
+        .search-input {
+            width: 100%;
+            padding: 10px;
+            font-size: 1rem;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            box-sizing: border-box;
+            font-family: 'Cairo', sans-serif;
+        }
+
+        .item-list { list-style: none; padding: 0; margin: 0; }
+        .item-card {
+            background-color: var(--bg-card);
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .item-info .name { font-weight: 600; margin-bottom: 5px; display: block; }
+        .item-info .barcode { font-size: 0.8rem; color: var(--text-light); direction: ltr; }
+        .item-details .balance, .item-details .expiry-date { font-weight: 700; text-align: right; }
+        .item-details .expiry-date.is-expired { color: var(--primary-red); }
+        .item-details .expiry-date.is-near { color: var(--primary-orange); }
+        
+        #reports-content h3 {
+            margin-top: 25px;
+            margin-bottom: 10px;
+            border-bottom: 2px solid var(--primary-blue);
+            padding-bottom: 5px;
+            color: var(--primary-blue);
+        }
+        #reports-content h3:first-child {
+            margin-top: 0;
+        }
+        
+        /* Make customer and invoice cards clickable */
+        .customer-card, .invoice-card {
+             cursor: pointer;
+        }
+
+        .invoice-card {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+        .invoice-header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+        .invoice-header .id { font-weight: 700; color: var(--primary-blue); }
+        .invoice-header .date { font-size: 0.9rem; color: var(--text-light); }
+        .invoice-body { width: 100%; }
+        .invoice-body .customer { margin-bottom: 10px; }
+        .invoice-footer {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 15px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border-color);
+        }
+        .invoice-footer .total { font-weight: 700; font-size: 1.1rem; }
+        .invoice-footer .total.credit { color: var(--primary-orange); }
+        .invoice-footer .total.cash { color: var(--primary-green); }
+        .invoice-footer .total.returned { color: var(--primary-red); }
+
+        #settings-view p {
+            color: var(--text-light);
+            text-align: center;
+            line-height: 1.6;
+        }
+        #pin-area { display: flex; gap: 10px; margin-bottom: 20px; }
+        #pin-input { flex-grow: 1; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px; text-align: center; font-size: 1.2rem; }
+        #config-area { display: none; }
+        #firebase-config-input {
+            width: 100%;
+            min-height: 200px;
+            font-family: monospace;
+            direction: ltr;
+            text-align: left;
+            padding: 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            resize: vertical;
+            font-size: 0.9rem;
+            box-sizing: border-box;
+        }
+        #save-config-btn {
+            width: 100%;
+            padding: 12px;
+            background-color: var(--primary-blue);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 1.1rem;
+            font-weight: 700;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        
+        .loader-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: rgba(240, 244, 248, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        .loader-overlay p { font-weight: 600; margin-top: 15px; }
+        .loader-spinner {
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid var(--primary-blue);
+            border-radius: 50%;
+            width: 40px; height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    
+    <div id="app-container">
+        <header class="app-header">
+            <h1 id="header-title">لوحة المعلومات</h1>
+            <div id="firebase-status"></div>
+        </header>
+        
+        <main class="app-content">
+            <div id="loader" class="loader-overlay" style="display: none;">
+                <div class="loader-spinner"></div>
+                <p>جاري جلب البيانات...</p>
+            </div>
+
+            <div id="dashboard-view" class="view">
+                <div class="period-filter">
+                    <input type="date" id="date-picker">
+                    <button class="period-btn active" data-period="day">لهذا اليوم</button>
+                    <button class="period-btn" data-period="week">لهذا الأسبوع</button>
+                    <button class="period-btn" data-period="month">لهذا الشهر</button>
+                </div>
+                <div class="stats-grid" id="stats-grid-container"></div>
+            </div>
+
+            <div id="inventory-view" class="view">
+                <div class="search-bar-container">
+                    <input type="text" id="inventory-search" class="search-input" placeholder="ابحث بالاسم أو الباركود...">
+                </div>
+                <ul class="item-list" id="inventory-list"></ul>
+            </div>
+
+            <div id="expiry-view" class="view">
+                 <p style="text-align: center; color: var(--text-light); margin-top: 0;">المواد التي ستنتهي صلاحيتها خلال 90 يومًا أو أقل.</p>
+                <ul class="item-list" id="expiry-list"></ul>
+            </div>
+            
+             <div id="reports-view" class="view">
+                <div id="reports-content"></div>
+            </div>
+
+            <div id="settings-view" class="view">
+                <h3>إعدادات الاتصال</h3>
+                <p>أدخل الرمز السري لعرض أو تعديل إعدادات الاتصال.</p>
+                <div id="pin-area">
+                    <input type="password" id="pin-input" placeholder="ادخل الرمز هنا">
+                    <button id="unlock-btn" class="btn btn-primary">كشف الإعدادات</button>
+                </div>
+                <div id="config-area">
+                    <p>الرجاء نسخ كود إعدادات Firebase من البرنامج الرئيسي ولصقه هنا للاتصال بقاعدة البيانات.</p>
+                    <textarea id="firebase-config-input" placeholder="{ apiKey: ... }"></textarea>
+                    <button id="save-config-btn">حفظ و اتصال</button>
+                </div>
+            </div>
+        </main>
+
+        <nav class="app-nav">
+            <button class="nav-btn active" data-target="dashboard-view" data-title="لوحة المعلومات">📊 الملخص</button>
+            <button class="nav-btn" data-target="inventory-view" data-title="المخزون">📦 المخزون</button>
+            <button class="nav-btn" data-target="expiry-view" data-title="المواد القريبة النفاذ">⚠️ النفاذية</button>
+            <button class="nav-btn" data-target="reports-view" data-title="السجلات">🧾 السجلات</button>
+            <button class="nav-btn" data-target="settings-view" data-title="الإعدادات">⚙️ الإعدادات</button>
+        </nav>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    let firebaseApp = null, firestoreDb = null, allInventory = [], allSales = [], allCustomers = [];
+    const loader = document.getElementById('loader'), navButtons = document.querySelectorAll('.nav-btn'), headerTitle = document.getElementById('header-title'), inventorySearch = document.getElementById('inventory-search'), firebaseStatus = document.getElementById('firebase-status'), configInput = document.getElementById('firebase-config-input'), saveConfigBtn = document.getElementById('save-config-btn'), pinInput = document.getElementById('pin-input'), unlockBtn = document.getElementById('unlock-btn'), pinArea = document.getElementById('pin-area'), configArea = document.getElementById('config-area'), periodBtns = document.querySelectorAll('.period-btn'), datePicker = document.getElementById('date-picker');
+    
+    datePicker.value = new Date().toLocaleDateString('en-CA');
+
+    function updateFirebaseStatus(isConnected, message) {
+        firebaseStatus.textContent = message || (isConnected ? 'متصل' : 'غير متصل');
+        firebaseStatus.className = isConnected ? 'connected' : 'disconnected';
+    }
+
+    function initializeFirebase() {
+        try {
+            const configStr = localStorage.getItem('firebaseConfigMobile');
+            if (!configStr) {
+                updateFirebaseStatus(false, 'يحتاج إعداد');
+                showView('settings-view', 'الإعدادات');
+                return false;
+            }
+            configInput.value = configStr;
+            const configObjStr = configStr.substring(configStr.indexOf('{'), configStr.lastIndexOf('}') + 1);
+            const firebaseConfig = JSON.parse(configObjStr);
+            firebaseApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+            firestoreDb = firebase.firestore();
+            updateFirebaseStatus(true);
+            return true;
+        } catch (error) {
+            console.error("Firebase initialization failed:", error);
+            updateFirebaseStatus(false, 'خطأ بالإعدادات');
+            showView('settings-view', 'الإعدادات');
+            return false;
+        }
+    }
+
+    async function fetchDataFromDoc(collection, doc, field) {
+        if (!firestoreDb) return [];
+        try {
+            const docRef = await firestoreDb.collection(collection).doc(doc).get();
+            return (docRef.exists && docRef.data()[field]) ? JSON.parse(docRef.data()[field]) : [];
+        } catch (error) { console.error(`Error fetching ${field}:`, error); return []; }
+    }
+    
+    async function fetchAllData() {
+        if (!firestoreDb) { alert("لا يوجد اتصال بقاعدة البيانات. يرجى التحقق من الإعدادات."); return; }
+        loader.style.display = 'flex';
+        [allInventory, allSales, allCustomers] = await Promise.all([
+            fetchDataFromDoc("pos_data", "inventory", "jsonData"),
+            fetchDataFromDoc("pos_data", "sales", "jsonData"),
+            fetchDataFromDoc("pos_data", "customers", "jsonData")
+        ]);
+        calculateAndRenderDashboard();
+        renderInventoryList(allInventory);
+        renderExpiryList(allInventory);
+        renderReports();
+        loader.style.display = 'none';
+    }
+
+    function getPeriodBounds(period, dateString) {
+        const parts = dateString.split('-').map(Number);
+        const baseDate = new Date(parts[0], parts[1] - 1, parts[2]);
+        baseDate.setHours(0, 0, 0, 0);
+
+        let startDate = new Date(baseDate);
+        let endDate = new Date(baseDate);
+
+        switch (period) {
+            case 'day':
+                endDate.setHours(23, 59, 59, 999);
+                break;
+            case 'week':
+                const dayOfWeek = startDate.getDay(); // Sunday = 0, Saturday = 6
+                const firstDayOfWeek = startDate.getDate() - (dayOfWeek === 6 ? 0 : dayOfWeek + 1);
+                startDate.setDate(firstDayOfWeek);
+                endDate = new Date(startDate);
+                endDate.setDate(startDate.getDate() + 6);
+                endDate.setHours(23, 59, 59, 999);
+                break;
+            case 'month':
+                startDate = new Date(baseDate.getFullYear(), baseDate.getMonth(), 1);
+                endDate = new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 0);
+                endDate.setHours(23, 59, 59, 999);
+                break;
+        }
+        return { startDate, endDate };
+    }
+
+    function calculateAndRenderDashboard() {
+        const activePeriodBtn = document.querySelector('.period-btn.active');
+        const period = activePeriodBtn ? activePeriodBtn.dataset.period : 'day';
+        const { startDate, endDate } = getPeriodBounds(period, datePicker.value);
+        
+        const filteredSales = allSales.filter(s => {
+            const saleDate = new Date(s.date);
+            return saleDate >= startDate && saleDate <= endDate;
+        });
+
+        // Time-sensitive calculations
+        let periodDirectSales = 0, periodCreditSales = 0, periodReturnsValue = 0;
+        filteredSales.forEach(sale => {
+            if (sale.paymentMethod === 'نقدي') periodDirectSales += sale.grandTotal;
+            else if (sale.paymentMethod === 'آجل') periodCreditSales += sale.grandTotal;
+            if (sale.returnedItems?.length) {
+                sale.returnedItems.forEach(returned => {
+                    const originalItem = sale.items.find(i => i.barcode === returned.barcode);
+                    if (originalItem) periodReturnsValue += originalItem.price * returned.quantity;
+                });
+            }
+        });
+
+        let periodRevenue = filteredSales.reduce((sum, sale) => sum + sale.grandTotal, 0);
+        let periodCost = filteredSales.reduce((sum, sale) => {
+            return sum + sale.items.reduce((itemSum, item) => {
+                const invItem = allInventory.find(i => i.barcode === item.barcode);
+                if (invItem) {
+                    const cost = parseFloat(String(invItem.cost).replace(/,/g, '')) || 0;
+                    const packaging = parseInt(invItem.packaging, 10) || 1;
+                    return itemSum + (cost / packaging) * item.quantity;
+                }
+                return itemSum;
+            }, 0);
+        }, 0);
+        const periodProfit = periodRevenue - periodCost;
+
+        let periodLabel = "أرباح اليوم المحدد";
+        if (period === 'week') periodLabel = "أرباح الأسبوع المحدد";
+        if (period === 'month') periodLabel = "أرباح الشهر المحدد";
+
+        // Non-time-sensitive calculations
+        const totalCustomerDebt = allCustomers.reduce((sum, c) => sum + (c.debt || 0), 0);
+        const { totalInventoryCost, totalInventorySale } = allInventory.reduce((totals, item) => {
+            const cost = parseFloat(String(item.cost).replace(/,/g, '')) || 0;
+            const price = parseFloat(String(item.price).replace(/,/g, '')) || 0;
+            const balance = parseInt(item.singlesBalance, 10) || 0;
+            const packaging = parseInt(item.packaging, 10) || 1;
+            totals.totalInventoryCost += (cost / packaging) * balance;
+            totals.totalInventorySale += (price / packaging) * balance;
+            return totals;
+        }, { totalInventoryCost: 0, totalInventorySale: 0 });
+        const totalProfit = totalInventorySale - totalInventoryCost;
+
+        const stats = [
+            { label: periodLabel, value: periodProfit.toLocaleString(undefined, { maximumFractionDigits: 0 }), color: 'green' },
+            { label: 'البيع المباشر', value: periodDirectSales.toLocaleString(), color: 'green' },
+            { label: 'البيع الآجل', value: periodCreditSales.toLocaleString(), color: 'orange' },
+            { label: 'قيمة الإرجاع', value: periodReturnsValue.toLocaleString(), color: 'red' },
+            { label: 'ديون العملاء', value: totalCustomerDebt.toLocaleString(), color: 'red' },
+            { label: 'تكلفة المخزن', value: Math.round(totalInventoryCost).toLocaleString(), color: 'text-dark'},
+            { label: 'إجمالي سعر البيع', value: Math.round(totalInventorySale).toLocaleString(), color: 'blue' },
+            { label: 'الربح المتوقع', value: totalProfit.toLocaleString(undefined, { maximumFractionDigits: 0 }), color: 'blue' }
+        ];
+        document.getElementById('stats-grid-container').innerHTML = stats.map(s => `<div class="stat-card"><div class="label">${s.label}</div><div class="value ${s.color}">${s.value}</div></div>`).join('');
+    }
+
+    function renderInventoryList(inventory) {
+        const listEl = document.getElementById('inventory-list');
+        listEl.innerHTML = !inventory?.length ? '<li class="item-card">لا يوجد مواد.</li>' : inventory.map(item => `<li class="item-card" data-name="${item.name.toLowerCase()}" data-barcode="${item.barcode}"><div class="item-info"><span class="name">${item.name}</span><span class="barcode">الباركود: ${item.barcode}</span></div><div class="item-details"><div class="balance">${item.singlesBalance}</div></div></li>`).join('');
+    }
+
+    function renderExpiryList(inventory) {
+        const listEl = document.getElementById('expiry-list');
+        const today = new Date(); today.setHours(0, 0, 0, 0);
+        const expiringItems = inventory.filter(item => {
+            const balance = parseInt(item.singlesBalance, 10) || 0;
+            if (balance <= 0 || !item.expirationDate) return false;
+            const [day, month, year] = item.expirationDate.split('-').map(Number);
+            if (!day || !month || !year) return false;
+            return (new Date(year, month - 1, day).getTime() - today.getTime()) / (1000 * 3600 * 24) <= 90;
+        }).sort((a, b) => new Date(a.expirationDate.split('-').reverse().join('-')) - new Date(b.expirationDate.split('-').reverse().join('-')));
+        listEl.innerHTML = !expiringItems.length ? '<li class="item-card">لا توجد مواد قريبة النفاذ.</li>' : expiringItems.map(item => `<li class="item-card"><div class="item-info"><span class="name">${item.name}</span></div><div class="item-details"><div class="expiry-date ${new Date(item.expirationDate.split('-').reverse().join('-')) < today ? 'is-expired' : 'is-near'}">${item.expirationDate}</div></div></li>`).join('');
+    }
+    
+    function renderReports() {
+        const contentEl = document.getElementById('reports-content');
+        let html = '';
+        const directSales = allSales.filter(s => s.paymentMethod === 'نقدي' && !s.returnedItems?.length);
+        const creditSales = allSales.filter(s => s.paymentMethod === 'آجل' && !s.returnedItems?.length);
+        const returnInvoices = allSales.filter(s => s.returnedItems?.length);
+        const creditCustomers = allCustomers.filter(c => c.debt > 0);
+        html += '<h3>فواتير البيع المباشر</h3>';
+        html += directSales.length ? directSales.map(generateInvoiceCardHtml).join('') : '<div class="item-card">لا يوجد فواتير.</div>';
+        html += '<h3>فواتير البيع الآجل</h3>';
+        html += creditSales.length ? creditSales.map(generateInvoiceCardHtml).join('') : '<div class="item-card">لا يوجد فواتير.</div>';
+        html += '<h3>فواتير الإرجاع</h3>';
+        html += returnInvoices.length ? returnInvoices.map(generateInvoiceCardHtml).join('') : '<div class="item-card">لا يوجد فواتير.</div>';
+        html += '<h3>عملاء الآجل</h3>';
+        html += creditCustomers.length ? creditCustomers.map(generateCustomerCardHtml).join('') : '<div class="item-card">لا يوجد عملاء لديهم ديون.</div>';
+        contentEl.innerHTML = html;
+    }
+
+    function generateInvoiceCardHtml(sale) {
+        let totalClass = sale.returnedItems?.length ? 'returned' : (sale.paymentMethod === 'نقدي' ? 'cash' : 'credit');
+        let paymentLabel = sale.returnedItems?.length ? 'فاتورة مرتجعة' : sale.paymentMethod;
+        return `<div class="item-card invoice-card" onclick="displayInvoicePopup(${sale.id})"><div class="invoice-header"><span class="id">فاتورة #${sale.id}</span><span class="date">${sale.date}</span></div><div class="invoice-body"><div class="customer">العميل: ${sale.customerName}</div></div><div class="invoice-footer"><span class="total ${totalClass}">${sale.grandTotal.toLocaleString()} (${paymentLabel})</span></div></div>`;
+    }
+
+    function generateCustomerCardHtml(customer) {
+        return `<div class="item-card customer-card" onclick="showCustomerDetails(decodeURIComponent('${encodeURIComponent(customer.name)}'))"><div class="item-info"><span class="name">${customer.name}</span><span class="barcode">الهاتف: ${customer.phone || 'لا يوجد'}</span></div><div class="item-details"><div class="balance red">الدين: ${(customer.debt || 0).toLocaleString()}</div></div></div>`;
+    }
+    
+    window.showCustomerDetails = (customerName) => {
+        const customer = allCustomers.find(c => c.name === customerName);
+        if (!customer) return alert('لم يتم العثور على العميل!');
+        const customerInvoices = allSales.filter(s => s.customerName === customerName && s.paymentMethod === 'آجل');
+        const invoicesHtml = customerInvoices.map(inv => `<tr><td>${inv.id}</td><td>${inv.date}</td><td>${inv.grandTotal.toLocaleString()}</td></tr>`).join('');
+        const detailsHtml = `
+            <!DOCTYPE html><html lang="ar" dir="rtl"><head>
+                <title>كشف حساب: ${customer.name}</title>
+                <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+                <style>body{font-family:'Cairo',sans-serif;margin:20px;color:#333}.statement-box{max-width:800px;margin:auto;padding:30px;border:1px solid #eee;box-shadow:0 0 10px rgba(0,0,0,.15)}h1,h2{color:#0d6efd;border-bottom:1px solid #eee;padding-bottom:5px}.summary{background-color:#f7f7f7;padding:15px;border-radius:5px;margin-bottom:20px}.summary p{margin:5px 0;font-size:1.2em}.summary .debt{color:#dc3545;font-weight:bold}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px;text-align:right}th{background-color:#f2f2f2}.print-button{display:block;width:100px;margin:20px auto;padding:10px;background-color:#0d6efd;color:#fff;border:none;border-radius:5px;cursor:pointer;text-align:center}@media print{.print-button{display:none}}</style>
+            </head><body>
+                <div class="statement-box">
+                    <h1>كشف حساب العميل</h1>
+                    <div class="summary"><p><strong>العميل:</strong> ${customer.name}</p><p><strong>إجمالي الدين:</strong> <span class="debt">${(customer.debt||0).toLocaleString()}</span></p></div>
+                    <h2>فواتير البيع الآجل</h2>
+                    <table><thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>المبلغ</th></tr></thead><tbody>${invoicesHtml||'<tr><td colspan="3">لا توجد فواتير</td></tr>'}</tbody></table>
+                    <h2>سندات القبض</h2><p style="color:#6c757d">(هذه البيانات غير متوفرة حالياً في هذا العرض)</p>
+                </div>
+                <button class="print-button" onclick="window.print()">طباعة</button>
+            </body></html>`;
+        const popup = window.open('', '_blank', 'width=800,height=600');
+        popup.document.open();
+        popup.document.write(detailsHtml);
+        popup.document.close();
+    };
+    
+    window.displayInvoicePopup = (saleId) => {
+        const sale = allSales.find(s => s.id === saleId);
+        if (!sale) return alert('لم يتم العثور على الفاتورة!');
+        const itemsHtml = sale.items.map(item => `<tr><td>${item.name}</td><td>${item.quantity}</td><td>${item.price.toLocaleString()}</td><td>${(item.price*item.quantity).toLocaleString()}</td></tr>`).join('');
+        const invoiceHtml = `
+            <!DOCTYPE html><html lang="ar" dir="rtl"><head>
+                <title>فاتورة رقم ${sale.id}</title>
+                <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+                <style>body{font-family:'Cairo',sans-serif;margin:20px}.invoice-box{max-width:800px;margin:auto;padding:30px;border:1px solid #eee;box-shadow:0 0 10px rgba(0,0,0,.15);font-size:16px;line-height:24px;color:#555}.invoice-box table{width:100%;line-height:inherit;text-align:right}.invoice-box table td{padding:5px;vertical-align:top}.invoice-box table tr.top table td{padding-bottom:20px}.invoice-box table tr.information table td{padding-bottom:40px}.invoice-box table tr.heading td{background:#eee;border-bottom:1px solid #ddd;font-weight:bold}.invoice-box table tr.item td{border-bottom:1px solid #eee}.invoice-box table tr.total td:nth-child(4){border-top:2px solid #eee;font-weight:bold}.print-button{display:block;width:100px;margin:20px auto;padding:10px;background-color:#0d6efd;color:#fff;border:none;border-radius:5px;cursor:pointer;text-align:center}@media print{.print-button{display:none}}</style>
+            </head><body>
+                <div class="invoice-box">
+                    <table>
+                        <tr class="top"><td colspan="4"><table><tr><td>فاتورة رقم: ${sale.id}<br>التاريخ: ${sale.date}</td></tr></table></td></tr>
+                        <tr class="information"><td colspan="4"><table><tr><td>العميل: ${sale.customerName}<br>طريقة الدفع: ${sale.paymentMethod}</td></tr></table></td></tr>
+                        <tr class="heading"><td>المادة</td><td>الكمية</td><td>سعر الوحدة</td><td>المجموع</td></tr>
+                        ${itemsHtml}
+                        <tr class="total"><td colspan="3"></td><td><strong>الإجمالي: ${sale.grandTotal.toLocaleString()}</strong></td></tr>
+                    </table>
+                </div>
+                <button class="print-button" onclick="window.print()">طباعة</button>
+            </body></html>`;
+        const popup = window.open('', '_blank', 'width=800,height=600');
+        popup.document.open();
+        popup.document.write(invoiceHtml);
+        popup.document.close();
+    }
+
+    function showView(targetId, title) {
+        document.querySelectorAll('.view').forEach(view => view.classList.remove('active'));
+        document.getElementById(targetId).classList.add('active');
+        headerTitle.textContent = title;
+        navButtons.forEach(b => b.classList.toggle('active', b.dataset.target === targetId));
+    }
+
+    navButtons.forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.target, btn.dataset.title)));
+    
+    periodBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            periodBtns.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            calculateAndRenderDashboard();
+        });
+    });
+
+    datePicker.addEventListener('input', () => {
+        calculateAndRenderDashboard();
+    });
+
+    inventorySearch.addEventListener('input', () => {
+        const searchTerm = inventorySearch.value.toLowerCase().trim();
+        document.querySelectorAll('#inventory-list .item-card').forEach(item => {
+            item.style.display = (item.dataset.name.includes(searchTerm) || item.dataset.barcode.includes(searchTerm)) ? 'flex' : 'none';
+        });
+    });
+    saveConfigBtn.addEventListener('click', () => {
+        const configValue = configInput.value.trim();
+        if (configValue) {
+            localStorage.setItem('firebaseConfigMobile', configValue);
+            alert('تم حفظ الإعدادات.');
+            if (initializeFirebase()) { fetchAllData(); showView('dashboard-view', 'لوحة المعلومات'); }
+        } else { alert('حقل الإعدادات فارغ!'); }
+    });
+    unlockBtn.addEventListener('click', () => {
+        if (pinInput.value === '0000') {
+            pinArea.style.display = 'none';
+            configArea.style.display = 'block';
+        } else { alert('الرمز السري غير صحيح!'); pinInput.value = ''; }
+    });
+
+    if (initializeFirebase()) { fetchAllData(); }
+});
+</script>
+
+</body>
+</html>
